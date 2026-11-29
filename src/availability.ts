@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import type { PmsEventBus } from './engine/events/event_bus.ts';
 import type { StayGridStorage } from './storage.ts';
 import type { ReservationRecord, RoomAssignmentSegment } from './types.ts';
 
@@ -40,9 +41,11 @@ export function intervalsOverlap(startA: string, endA: string, startB: string, e
  */
 export class AvailabilityEngine {
   private readonly storage: StayGridStorage;
+  private readonly eventBus: PmsEventBus | null;
 
-  constructor(storage: StayGridStorage) {
+  constructor(storage: StayGridStorage, eventBus: PmsEventBus | null = null) {
     this.storage = storage;
+    this.eventBus = eventBus;
   }
 
   public bookReservation(params: {
@@ -57,7 +60,7 @@ export class AvailabilityEngine {
   }): { reservation: ReservationRecord; segments: RoomAssignmentSegment[] } {
     const nights = enumerateStayNights(params.checkInDate, params.checkOutDate);
 
-    return this.storage.transaction(() => {
+    const booked = this.storage.transaction(() => {
       const roomType = this.storage.getRoomType(params.roomTypeCode);
       if (!roomType) {
         throw new Error(`Unknown room type ${params.roomTypeCode}`);
@@ -176,21 +179,56 @@ export class AvailabilityEngine {
 
       return { reservation, segments: plannedSegments };
     });
+
+    if (this.eventBus) {
+      this.eventBus.publish({
+        eventType: 'BOOKING_CREATED',
+        aggregateType: 'RESERVATION',
+        aggregateId: booked.reservation.id,
+        actorId: params.actorId,
+        payload: {
+          confirmationCode: booked.reservation.confirmationCode,
+          guestName: booked.reservation.guestName,
+          roomTypeCode: booked.reservation.roomTypeCode,
+          checkInDate: booked.reservation.checkInDate,
+          checkOutDate: booked.reservation.checkOutDate,
+          corporateAccountId: booked.reservation.corporateAccountId,
+          otaChannel: booked.reservation.otaChannel,
+          roomIds: booked.segments.map((s) => s.roomId),
+        },
+      });
+    }
+
+    return booked;
   }
 
   public cancelReservation(reservationId: string, actorId: string): void {
-    this.storage.transaction(() => {
+    const cancelled = this.storage.transaction(() => {
       const existing = this.storage.getReservation(reservationId);
       if (!existing) {
         throw new Error(`Unknown reservation ${reservationId}`);
       }
       if (existing.status === 'CANCELLED') {
-        return;
+        return null;
       }
       this.storage.updateReservationStatus(reservationId, 'CANCELLED');
       this.storage.deleteAssignmentsForReservation(reservationId);
       this.storage.logAudit('RESERVATION', reservationId, 'CANCEL', actorId, { reservationId });
+      return existing;
     });
+
+    if (cancelled && this.eventBus) {
+      this.eventBus.publish({
+        eventType: 'BOOKING_CANCELLED',
+        aggregateType: 'RESERVATION',
+        aggregateId: reservationId,
+        actorId,
+        payload: {
+          confirmationCode: cancelled.confirmationCode,
+          roomTypeCode: cancelled.roomTypeCode,
+        },
+      });
+    }
   }
 
   /**
@@ -198,7 +236,7 @@ export class AvailabilityEngine {
    * and preventing duplicate check-ins or cancelled arrivals.
    */
   public checkIn(reservationId: string, actorId: string): void {
-    this.storage.transaction(() => {
+    const info = this.storage.transaction(() => {
       const existing = this.storage.getReservation(reservationId);
       if (!existing) {
         throw new Error(`Unknown reservation ${reservationId}`);
@@ -207,10 +245,26 @@ export class AvailabilityEngine {
         throw new OverbookingError(`Cannot check in reservation in status ${existing.status}`);
       }
       this.storage.updateReservationStatus(reservationId, 'CHECKED_IN');
+      const segments = this.storage.listAssignmentsForReservation(reservationId);
       this.storage.logAudit('RESERVATION', reservationId, 'CHECK_IN', actorId, {
         confirmationCode: existing.confirmationCode,
       });
+      return { existing, roomIds: segments.map((s) => s.roomId) };
     });
+
+    if (this.eventBus) {
+      this.eventBus.publish({
+        eventType: 'GUEST_CHECKED_IN',
+        aggregateType: 'RESERVATION',
+        aggregateId: reservationId,
+        actorId,
+        payload: {
+          confirmationCode: info.existing.confirmationCode,
+          guestName: info.existing.guestName,
+          roomIds: info.roomIds,
+        },
+      });
+    }
   }
 
   /**
@@ -218,7 +272,7 @@ export class AvailabilityEngine {
    * marking CHECKED_OUT when credit terms are disabled.
    */
   public checkOut(reservationId: string, actorId: string): void {
-    this.storage.transaction(() => {
+    const info = this.storage.transaction(() => {
       const existing = this.storage.getReservation(reservationId);
       if (!existing) {
         throw new Error(`Unknown reservation ${reservationId}`);
@@ -227,9 +281,47 @@ export class AvailabilityEngine {
         throw new OverbookingError(`Cannot check out reservation in status ${existing.status}`);
       }
       this.storage.updateReservationStatus(reservationId, 'CHECKED_OUT');
+      const segments = this.storage.listAssignmentsForReservation(reservationId);
+      const uniqueRoomIds = Array.from(new Set(segments.map((s) => s.roomId)));
+      for (const roomId of uniqueRoomIds) {
+        const room = this.storage.getRoom(roomId);
+        if (room && room.housekeepingState !== 'OUT_OF_ORDER') {
+          this.storage.updateRoomHousekeepingState(roomId, 'DIRTY');
+        }
+      }
       this.storage.logAudit('RESERVATION', reservationId, 'CHECK_OUT', actorId, {
         confirmationCode: existing.confirmationCode,
       });
+      return { existing, roomIds: uniqueRoomIds };
     });
+
+    if (this.eventBus) {
+      this.eventBus.publish({
+        eventType: 'GUEST_CHECKED_OUT',
+        aggregateType: 'RESERVATION',
+        aggregateId: reservationId,
+        actorId,
+        payload: {
+          confirmationCode: info.existing.confirmationCode,
+          guestName: info.existing.guestName,
+          checkOutDate: info.existing.checkOutDate,
+          corporateAccountId: info.existing.corporateAccountId,
+          roomIds: info.roomIds,
+        },
+      });
+      for (const roomId of info.roomIds) {
+        this.eventBus.publish({
+          eventType: 'ROOM_DIRTY',
+          aggregateType: 'ROOM',
+          aggregateId: roomId,
+          actorId,
+          payload: {
+            roomId,
+            reason: 'CHECKOUT_TURN',
+            reservationId,
+          },
+        });
+      }
+    }
   }
 }

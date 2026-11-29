@@ -1,5 +1,6 @@
 import { createHash, randomUUID } from 'node:crypto';
 import type { AvailabilityEngine } from './availability.ts';
+import type { PmsEventBus } from './engine/events/event_bus.ts';
 import type { StayGridStorage } from './storage.ts';
 import type { FolioCategory, FolioTarget, OtaWebhookPayload } from './types.ts';
 
@@ -10,10 +11,16 @@ import type { FolioCategory, FolioTarget, OtaWebhookPayload } from './types.ts';
 export class FolioAndChannelService {
   private readonly storage: StayGridStorage;
   private readonly availability: AvailabilityEngine;
+  private readonly eventBus: PmsEventBus | null;
 
-  constructor(storage: StayGridStorage, availability: AvailabilityEngine) {
+  constructor(
+    storage: StayGridStorage,
+    availability: AvailabilityEngine,
+    eventBus: PmsEventBus | null = null,
+  ) {
     this.storage = storage;
     this.availability = availability;
+    this.eventBus = eventBus;
   }
 
   /**
@@ -29,7 +36,7 @@ export class FolioAndChannelService {
     actorId: string;
     explicitTarget?: FolioTarget;
   }): FolioTarget {
-    return this.storage.transaction(() => {
+    const result = this.storage.transaction(() => {
       const res = this.storage.getReservation(params.reservationId);
       if (!res) {
         throw new Error(`Unknown reservation ${params.reservationId}`);
@@ -47,8 +54,9 @@ export class FolioAndChannelService {
         target = 'GUEST';
       }
 
+      const chargeId = randomUUID();
       this.storage.insertFolioCharge({
-        id: randomUUID(),
+        id: chargeId,
         reservationId: res.id,
         folioTarget: target,
         category: params.category,
@@ -58,8 +66,27 @@ export class FolioAndChannelService {
         postedBy: params.actorId,
       });
 
-      return target;
+      return { target, chargeId };
     });
+
+    if (this.eventBus) {
+      this.eventBus.publish({
+        eventType: 'FOLIO_POSTED',
+        aggregateType: 'FOLIO',
+        aggregateId: params.reservationId,
+        actorId: params.actorId,
+        payload: {
+          chargeId: result.chargeId,
+          reservationId: params.reservationId,
+          folioTarget: result.target,
+          category: params.category,
+          amountMinor: params.amountMinor,
+          description: params.description,
+        },
+      });
+    }
+
+    return result.target;
   }
 
   public getFolioSummary(reservationId: string): {
