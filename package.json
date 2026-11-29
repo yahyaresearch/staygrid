@@ -1,0 +1,14 @@
+{
+  "name": "staygrid",
+  "version": "0.1.0",
+  "description": "Hotel PMS interval availability, dynamic yield pricing, split-folio billing, and OTA webhook sync",
+  "type": "module",
+  "scripts": {
+    "test": "node --test tests/*.test.ts",
+    "typecheck": "tsc --noEmit"
+  },
+  "engines": {
+    "node": ">=24.0.0"
+  }
+}
+
