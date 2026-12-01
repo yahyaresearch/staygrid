@@ -10,7 +10,11 @@ import { YieldRulePipeline } from '../engine/pricing_pipeline/rule_pipeline.ts';
 import { FolioAndChannelService } from '../folio.ts';
 import { StayGridStorage } from '../storage.ts';
 import { CrudEntityService } from '../engine/crud_entities.ts';
+import { LeadsPipelineEngine } from '../engine/crm/leads_pipeline.ts';
+import { ProposalsBillingEngine } from '../engine/crm/proposals_billing.ts';
+import { TicketsTasksEngine } from '../engine/crm/tickets_tasks.ts';
 import { handleCrudRoute } from './crud_routes.ts';
+import { handleCrmRoute, type CrmContext } from './crm_routes.ts';
 import type {
   DomainEventType,
   FolioCategory,
@@ -35,6 +39,7 @@ export interface PmsRuntimeContext {
   nightAudit: NightAuditProcessor;
   repo: ExtendedPmsRepository;
   crud: CrudEntityService;
+  crm: CrmContext;
   businessDate: string;
 }
 
@@ -50,6 +55,7 @@ export function createPmsContext(options: CreatePmsContextOptions = {}): PmsRunt
   storage.runMigration(join(rootDir, 'migrations', '001_init.sql'));
   storage.runMigration(join(rootDir, 'migrations', '002_night_audit_groups.sql'));
   storage.runMigration(join(rootDir, 'migrations', '003_crud_amenities.sql'));
+  storage.runMigration(join(rootDir, 'migrations', '004_crm_erp.sql'));
 
   const eventBus = new PmsEventBus(storage.getDatabase());
   const availability = new AvailabilityEngine(storage, eventBus);
@@ -98,7 +104,75 @@ export function createPmsContext(options: CreatePmsContextOptions = {}): PmsRunt
     });
   }
 
-  return { storage, eventBus, availability, folioService, pricingPipeline, housekeeping, groupBlocks, nightAudit, repo, crud, businessDate };
+  const leads = new LeadsPipelineEngine(storage.getDatabase());
+  const proposals = new ProposalsBillingEngine(storage.getDatabase(), storage, availability, leads);
+  const ticketsTasks = new TicketsTasksEngine(storage.getDatabase());
+  const crm: CrmContext = { leads, proposals, ticketsTasks };
+
+  if (options.seedDemo !== false) {
+    const corpLead = leads.createLead({
+      companyName: 'Apex Cloud Summit',
+      contactName: 'Marcus Sterling',
+      contactEmail: 'm.sterling@apexcloud.io',
+      contactPhone: '+1-555-0199',
+      leadType: 'CONFERENCE',
+      stage: 'PROPOSAL_SENT',
+      estimatedValueMinor: 485000,
+      expectedCheckIn: '2026-12-18',
+      expectedCheckOut: '2026-12-21',
+      roomNights: 18,
+      guestCount: 24,
+      priority: 'HIGH',
+      notes: 'Needs AV setup in Grand Ballroom + 6 executive suites.',
+    });
+    leads.createLead({
+      companyName: 'Vance-Keller Wedding',
+      contactName: 'Clara Vance',
+      contactEmail: 'clara.vance@example.com',
+      leadType: 'WEDDING',
+      stage: 'QUALIFIED',
+      estimatedValueMinor: 720000,
+      expectedCheckIn: '2026-12-26',
+      expectedCheckOut: '2026-12-28',
+      roomNights: 25,
+      guestCount: 80,
+      priority: 'URGENT',
+    });
+    proposals.createProposal({
+      leadId: corpLead.id,
+      title: 'Apex Cloud Leadership Retreat',
+      clientName: 'Marcus Sterling',
+      clientEmail: 'm.sterling@apexcloud.io',
+      eventType: 'CONFERENCE',
+      checkIn: '2026-12-18',
+      checkOut: '2026-12-21',
+      roomTypeCode: 'STE',
+      roomsRequested: 6,
+      attendees: 24,
+      items: [
+        { itemType: 'ROOM', description: 'Executive Suite Block (3 nights)', quantity: 6, unitPriceMinor: 45000, taxRateBps: 1000 },
+        { itemType: 'VENUE', description: 'Grand Ballroom Full-Day Rental', quantity: 2, unitPriceMinor: 85000, taxRateBps: 1000 },
+        { itemType: 'CATERING', description: 'Executive Lunch & Coffee Service', quantity: 24, unitPriceMinor: 6500, taxRateBps: 800 },
+      ],
+    });
+    ticketsTasks.createTicket({
+      guestName: 'Elena Vance',
+      roomNumber: '301',
+      category: 'VIP_REQUEST',
+      priority: 'HIGH',
+      subject: 'Late checkout & airport limo',
+      description: 'Guest requested 2:00 PM late checkout and sedan to SFO.',
+      assignedTo: 'Concierge Desk',
+    });
+    ticketsTasks.createTask({
+      title: 'Prepare welcome amenity for Room 301',
+      department: 'CONCIERGE',
+      priority: 'HIGH',
+      assignedTo: 'Sofia Chen',
+    });
+  }
+
+  return { storage, eventBus, availability, folioService, pricingPipeline, housekeeping, groupBlocks, nightAudit, repo, crud, crm, businessDate };
 }
 
 class HttpError extends Error {
@@ -227,6 +301,9 @@ async function handleApiRoute(
   url: URL,
 ): Promise<void> {
   if (await handleCrudRoute(req, res, pathname, method, url, ctx.crud, readJsonBody, sendJson)) {
+    return;
+  }
+  if (await handleCrmRoute(req, res, pathname, method, url, ctx.crm, readJsonBody, sendJson)) {
     return;
   }
 

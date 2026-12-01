@@ -1,14 +1,16 @@
 {
   "name": "staygrid",
-  "version": "0.1.0",
-  "description": "Hotel PMS interval availability, dynamic yield pricing, split-folio billing, and OTA webhook sync",
+  "version": "0.2.0",
+  "description": "Event-Bus + Rule-Pipeline Hotel PMS & Channel Manager with Night Audit, Group Blocks, Housekeeping Dispatch, and Split-Folio Billing",
   "type": "module",
+  "main": "electron/main.cjs",
   "scripts": {
+    "start": "node src/run.ts",
     "test": "node --test tests/*.test.ts",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "electron": "electron electron/main.cjs"
   },
   "engines": {
     "node": ">=24.0.0"
   }
 }
-
