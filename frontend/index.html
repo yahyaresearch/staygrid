@@ -1,0 +1,260 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>StayGrid PMS — Concierge Front Desk &amp; Channel Manager</title>
+  <link rel="stylesheet" href="/pms.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <div class="brand-header">
+        <div class="brand-crest">SG</div>
+        <div><h1 class="brand-title">StayGrid</h1><p class="brand-subtitle">Concierge PMS &amp; Yield</p></div>
+      </div>
+
+      <nav class="nav-menu" aria-label="PMS Workspaces">
+        <button class="nav-item active" data-tab="tape-chart" type="button"><svg class="svg-icon" viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M9 4v16"/></svg>Tape Chart</button>
+        <button class="nav-item" data-tab="front-desk" type="button"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M3 21h18M5 21V7l7-4 7 4v14M9 21v-6h6v6"/></svg>Front Desk &amp; Stays</button>
+        <button class="nav-item" data-tab="yield-sim" type="button"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M3 17l6-6 4 4 8-8M17 7h4v4"/></svg>Yield Rate Simulator</button>
+        <button class="nav-item" data-tab="folios" type="button"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><path d="M14 2v6h6M8 13h8M8 17h5"/></svg>Corporate &amp; Guest Folios</button>
+        <button class="nav-item" data-tab="housekeeping" type="button"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M9 11l3 3L22 4"/><path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"/></svg>Housekeeping Dispatch<span class="badge-pill" id="nav-hk-count">0</span></button>
+        <button class="nav-item" data-tab="night-audit" type="button"><svg class="svg-icon" viewBox="0 0 24 24"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>Night Audit &amp; Blocks</button>
+        <button class="nav-item" data-tab="crud-manager" type="button"><svg class="svg-icon" viewBox="0 0 24 24"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M21 12c0 1.66-4 3-9 3s-9-1.34-9-3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/></svg>Master Data &amp; CRUD</button>
+      </nav>
+
+      <div class="sidebar-footer">
+        <div class="meta-row"><span>Business Date</span><strong id="sidebar-business-date">2026-12-10</strong></div>
+        <div class="meta-row"><span>Occupancy</span><strong id="sidebar-occupancy">--%</strong></div>
+        <div class="meta-row"><span>Events Emitted</span><strong id="sidebar-events-count">0</strong></div>
+      </div>
+    </aside>
+
+    <div class="main-column">
+      <header class="topbar">
+        <div class="topbar-left">
+          <button id="mobile-menu-btn" class="icon-btn mobile-only" type="button" aria-label="Toggle Menu">&#9776;</button>
+          <div>
+            <h2 id="view-title" class="view-title">Room Timeline &amp; Tape Chart</h2>
+            <p id="view-subtitle" class="view-subtitle">Half-open [check-in, check-out) inventory &amp; split-stay stitching</p>
+          </div>
+        </div>
+        <div class="topbar-actions">
+          <span class="status-chip chip-navy" id="topbar-occ-chip">Occ: --</span>
+          <span class="status-chip chip-gold" id="topbar-bdate-chip">2026-12-10</span>
+          <button id="refresh-all-btn" class="btn btn-secondary" type="button">Sync Desk</button>
+        </div>
+      </header>
+
+      <main class="workspace">
+        <section id="tab-tape-chart" class="tab-panel active">
+          <div class="kpi-strip" id="dashboard-kpis"></div>
+          <div class="grid-two-wide">
+            <article class="card">
+              <div class="card-header">
+                <div><h3>Interactive Room Tape Chart</h3><p class="muted">Click any reservation bar to inspect split-stay segments or open its dual folio.</p></div>
+                <div class="inline-controls">
+                  <label class="field-inline"><span>Start</span><input type="date" id="tape-start-date" value="2026-12-09" /></label>
+                  <label class="field-inline"><span>Days</span><select id="tape-days"><option value="7">7 Nights</option><option value="10" selected>10 Nights</option><option value="14">14 Nights</option></select></label>
+                  <button id="tape-reload-btn" class="btn btn-secondary" type="button">Update Grid</button>
+                </div>
+              </div>
+              <div id="tape-chart-container" class="tape-scroll"></div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><div><h3>New Desk Reservation</h3><p class="muted">Supports continuous rooms and automatic greedy split-stay stitching.</p></div></div>
+              <form id="booking-form" class="stack-form">
+                <label><span>Guest Full Name</span><input type="text" name="guestName" required placeholder="e.g. Ananya Sharma" /></label>
+                <div class="form-row-2">
+                  <label><span>Room Type</span><select name="roomTypeCode" id="booking-room-type"></select></label>
+                  <label><span>Channel</span><select name="otaChannel"><option value="DIRECT">DIRECT</option><option value="CORPORATE_PORTAL">CORPORATE_PORTAL</option><option value="BOOKING_COM">BOOKING_COM</option><option value="EXPEDIA">EXPEDIA</option></select></label>
+                </div>
+                <div class="form-row-2">
+                  <label><span>Check-In (Inclusive)</span><input type="date" name="checkInDate" value="2026-12-11" required /></label>
+                  <label><span>Check-Out (Exclusive)</span><input type="date" name="checkOutDate" value="2026-12-14" required /></label>
+                </div>
+                <div class="form-row-2">
+                  <label><span>Corporate Master Account</span><select name="corporateAccountId" id="booking-corporate"><option value="">None (Personal Folio)</option></select></label>
+                  <label><span>Promo Code</span><input type="text" name="promoCode" placeholder="Optional e.g. EARLY15" /></label>
+                </div>
+                <label class="checkbox-row"><input type="checkbox" name="allowSplitStay" checked /><span>Allow greedy split-stay stitching during peak compression</span></label>
+                <button class="btn btn-primary" type="submit">Confirm Reservation</button>
+              </form>
+            </article>
+          </div>
+        </section>
+
+        <section id="tab-front-desk" class="tab-panel">
+          <div class="grid-two-wide">
+            <article class="card">
+              <div class="card-header">
+                <div><h3>Guest Reservations Ledger</h3><p class="muted">Check in arrivals, settle &amp; check out departures, or inspect split folios.</p></div>
+                <div class="inline-controls">
+                  <select id="res-status-filter"><option value="">All Statuses</option><option value="CONFIRMED">Confirmed</option><option value="CHECKED_IN">Checked In</option><option value="CHECKED_OUT">Checked Out</option><option value="CANCELLED">Cancelled</option></select>
+                  <input type="search" id="res-search" placeholder="Search guest or code..." />
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table class="pms-table">
+                  <thead><tr><th>Confirmation</th><th>Guest &amp; Channel</th><th>Room / Dates</th><th>Balances (INR)</th><th>Status</th><th>Actions</th></tr></thead>
+                  <tbody id="reservations-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><div><h3>OTA Channel Webhook Tester</h3><p class="muted">Test idempotent deduplication with identical Event IDs.</p></div></div>
+              <form id="ota-webhook-form" class="stack-form">
+                <label><span>Idempotency Event ID</span><input type="text" name="eventId" value="bkcom-live-8801" required /></label>
+                <div class="form-row-2">
+                  <label><span>OTA Channel</span><select name="channel"><option value="BOOKING_COM">BOOKING_COM</option><option value="EXPEDIA">EXPEDIA</option><option value="MAKEMYTRIP">MAKEMYTRIP</option></select></label>
+                  <label><span>External Ref</span><input type="text" name="externalBookingRef" value="OTA-99214" required /></label>
+                </div>
+                <label><span>Guest Name</span><input type="text" name="guestName" value="Elena Rostova" required /></label>
+                <div class="form-row-3">
+                  <label><span>Room Type</span><select name="roomTypeCode" id="ota-room-type"></select></label>
+                  <label><span>Check-In</span><input type="date" name="checkInDate" value="2026-12-13" required /></label>
+                  <label><span>Check-Out</span><input type="date" name="checkOutDate" value="2026-12-15" required /></label>
+                </div>
+                <button class="btn btn-gold" type="submit">Deliver OTA Webhook</button>
+              </form>
+              <div id="ota-webhook-output" class="code-callout muted">Awaiting webhook delivery...</div>
+            </article>
+          </div>
+        </section>
+
+        <section id="tab-yield-sim" class="tab-panel">
+          <div class="grid-two-equal">
+            <article class="card">
+              <div class="card-header"><div><h3>Yield Rule Pipeline Simulator</h3><p class="muted">Seasonality, weekend, occupancy band, LOS, lead-time, promo &amp; floor clamp.</p></div></div>
+              <form id="yield-sim-form" class="stack-form">
+                <div class="form-row-2">
+                  <label><span>Room Type</span><select name="roomTypeCode" id="sim-room-type"></select></label>
+                  <label><span>Occupancy Override (<span id="sim-occ-label">75%</span>)</span><input type="range" name="occupancyPct" id="sim-occ-range" min="10" max="100" value="75" /></label>
+                </div>
+                <div class="form-row-2">
+                  <label><span>Check-In</span><input type="date" name="checkInDate" value="2026-12-18" required /></label>
+                  <label><span>Check-Out</span><input type="date" name="checkOutDate" value="2026-12-22" required /></label>
+                </div>
+                <div class="form-row-2">
+                  <label><span>Corporate Account</span><select name="corporateAccountId" id="sim-corporate"><option value="">None</option></select></label>
+                  <label><span>Promo Code</span><select name="promoCode" id="sim-promo"><option value="">None</option></select></label>
+                </div>
+                <button class="btn btn-primary" type="submit">Run Pricing Pipeline</button>
+              </form>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><div><h3>Pipeline Quote &amp; GST Breakdown</h3><p class="muted">Live stage-by-stage trace and Indian GST slab (12% / 18%).</p></div></div>
+              <div id="yield-quote-result" class="quote-result-box"><p class="muted">Configure parameters and click Run Pricing Pipeline.</p></div>
+            </article>
+          </div>
+        </section>
+
+        <section id="tab-folios" class="tab-panel">
+          <div class="card">
+            <div class="card-header">
+              <div><h3>Corporate vs. Guest Dual-Folio Console</h3><p class="muted">ROOM &amp; TAX route to Corporate Master when linked; incidentals route to Guest Personal.</p></div>
+              <label class="field-inline"><span>Reservation</span><select id="folio-reservation-select"></select></label>
+            </div>
+            <div id="folio-detail-container"></div>
+          </div>
+        </section>
+
+        <section id="tab-housekeeping" class="tab-panel">
+          <div class="grid-two-wide">
+            <article class="card">
+              <div class="card-header">
+                <div><h3>Room-Turn Priority Queue</h3><p class="muted">Auto-dispatched on checkout; sorted by VIP, suite tier &amp; same-day arrivals.</p></div>
+                <label class="checkbox-row"><input type="checkbox" id="hk-show-completed" /><span>Include Inspected</span></label>
+              </div>
+              <div id="hk-summary-strip" class="pill-strip"></div>
+              <div class="table-wrap">
+                <table class="pms-table">
+                  <thead><tr><th>Room</th><th>Priority</th><th>Task &amp; Notes</th><th>Status</th><th>Workflow Action</th></tr></thead>
+                  <tbody id="hk-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header"><div><h3>Dispatch / Maintenance Control</h3><p class="muted">Create ad-hoc turn tasks or toggle Out-of-Order rooms.</p></div></div>
+              <form id="hk-create-form" class="stack-form">
+                <label><span>Physical Room</span><select name="roomId" id="hk-room-select"></select></label>
+                <div class="form-row-2">
+                  <label><span>Task Type</span><select name="taskType"><option value="CHECKOUT_TURN">CHECKOUT_TURN</option><option value="DEEP_CLEAN">DEEP_CLEAN</option><option value="STAYOVER_REFRESH">STAYOVER_REFRESH</option><option value="INSPECTION">INSPECTION</option></select></label>
+                  <label><span>Assign Attendant</span><input type="text" name="assignedTo" placeholder="e.g. Meera K." /></label>
+                </div>
+                <label><span>Notes</span><input type="text" name="notes" placeholder="VIP amenities / crib setup" /></label>
+                <div class="form-row-2">
+                  <label class="checkbox-row"><input type="checkbox" name="isVip" /><span>VIP Priority</span></label>
+                  <label class="checkbox-row"><input type="checkbox" name="earlyArrival" /><span>Early Arrival</span></label>
+                </div>
+                <button class="btn btn-primary" type="submit">Dispatch Housekeeping Task</button>
+              </form>
+            </article>
+          </div>
+        </section>
+
+        <section id="tab-night-audit" class="tab-panel">
+          <div class="grid-two-equal">
+            <article class="card">
+              <div class="card-header">
+                <div><h3>End-of-Day Night Audit</h3><p class="muted">Posts nightly room + GST charges idempotently &amp; calculates ADR / RevPAR.</p></div>
+                <div class="inline-controls"><input type="date" id="na-business-date" value="2026-12-10" /><button id="run-night-audit-btn" class="btn btn-gold" type="button">Run Night Audit</button></div>
+              </div>
+              <div id="na-kpi-grid" class="kpi-strip"></div>
+              <div class="table-wrap">
+                <table class="pms-table">
+                  <thead><tr><th>Business Date</th><th>Occ %</th><th>ADR</th><th>RevPAR</th><th>Room + Tax Rev</th><th>Postings</th></tr></thead>
+                  <tbody id="na-runs-tbody"></tbody>
+                </table>
+              </div>
+            </article>
+
+            <article class="card">
+              <div class="card-header">
+                <div><h3>Corporate &amp; Wedding Group Blocks</h3><p class="muted">Allocate rooms, track pickups, and release unpicked inventory at cutoff.</p></div>
+                <button id="release-blocks-btn" class="btn btn-secondary" type="button">Release Cutoff Blocks</button>
+              </div>
+              <div id="blocks-list" class="blocks-stack"></div>
+              <hr class="divider" />
+              <form id="block-create-form" class="stack-form">
+                <div class="form-row-3">
+                  <label><span>Code</span><input type="text" name="blockCode" required placeholder="TECH-CONF" /></label>
+                  <label><span>Group Name</span><input type="text" name="name" required placeholder="Tech Summit" /></label>
+                  <label><span>Type</span><select name="blockType"><option value="CORPORATE">CORPORATE</option><option value="WEDDING">WEDDING</option><option value="CONFERENCE">CONFERENCE</option></select></label>
+                </div>
+                <div class="form-row-3">
+                  <label><span>Room Type</span><select name="roomTypeCode" id="block-room-type"></select></label>
+                  <label><span>Rooms</span><input type="number" name="allocatedRooms" min="1" max="10" value="2" required /></label>
+                  <label><span>Rate (INR)</span><input type="number" name="rateInr" min="3200" step="100" value="5500" required /></label>
+                </div>
+                <div class="form-row-3">
+                  <label><span>Start</span><input type="date" name="startDate" value="2026-12-18" required /></label>
+                  <label><span>End</span><input type="date" name="endDate" value="2026-12-20" required /></label>
+                  <label><span>Cutoff</span><input type="date" name="cutoffDate" value="2026-12-15" required /></label>
+                </div>
+                <button class="btn btn-primary" type="submit">Allocate Group Block</button>
+              </form>
+            </article>
+          </div>
+
+          <article class="card" style="margin-top: 1rem;">
+            <div class="card-header"><div><h3>Domain Event Bus Stream</h3><p class="muted">Live audit feed from `PmsEventBus` persisted in `domain_events`.</p></div></div>
+            <div id="event-bus-feed" class="event-feed"></div>
+          </article>
+        </section>
+        <section id="tab-crud-manager" class="tab-panel">
+          <div id="crud-views-root"></div>
+        </section>
+      </main>
+    </div>
+  </div>
+
+  <div id="toast-container" class="toast-container" aria-live="polite"></div>
+  <script type="module" src="/modules/app.js"></script>
+</body>
+</html>
